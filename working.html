@@ -1,0 +1,1708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LPG SmartRoute — Dijkstra Intelligent Refuel Finder</title>
+    
+    <!-- SEO Meta Tags -->
+    <meta name="description" content="Intelligent LPG station finder for Bangalore auto drivers using 3-factor Dijkstra algorithm considering travel time, wait time, and fuel price.">
+    <meta name="keywords" content="LPG, Bangalore, Auto Driver, Dijkstra, SmartRoute, Refuel, Fuel Price, Queue Management">
+    <meta name="robots" content="index, follow">
+    
+    <!-- Open Graph -->
+    <meta property="og:title" content="LPG SmartRoute — Bangalore's Intelligent Refuel Finder">
+    <meta property="og:description" content="Optimize your refuel route with real-time queue data and price tracking.">
+    <meta property="og:type" content="website">
+    
+    <!-- Geo Meta Tags -->
+    <meta name="geo.region" content="IN-KA">
+    <meta name="geo.placename" content="Bangalore">
+    <meta name="geo.position" content="12.9716;77.5946">
+    <meta name="ICBM" content="12.9716, 77.5946">
+
+    <!-- JSON-LD WebApplication -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "LPG SmartRoute",
+      "url": "https://lpg-smartroute.example.com",
+      "description": "Dijkstra Intelligent Refuel Finder for Bangalore auto drivers.",
+      "applicationCategory": "NavigationApplication",
+      "operatingSystem": "Web",
+      "potentialAction": {
+        "@type": "SearchAction",
+        "target": "https://lpg-smartroute.example.com/#map?q={search_term_string}",
+        "query-input": "required name=search_term_string"
+      }
+    }
+    </script>
+
+    <!-- JSON-LD FAQPage -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [{
+        "@type": "Question",
+        "name": "How does the Dijkstra algorithm calculate the best route?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The system uses a 3-factor composite cost: C = α×travelTime + β×waitTime + γ×normalizedPrice. Pumps exceeding constraints are pruned. The MinHeap extracts the minimum-cost feasible pump."
+        }
+      }]
+    }
+    </script>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap" rel="stylesheet">
+
+    <!-- CDN Dependencies -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet-heat@0.2.0/dist/leaflet-heat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" integrity="sha512-Avb2QiuDEEvB4bZJYydwe5qvZIDtPV22CX98STh8kCo68QYe33lXz8Xh6VcmAT2ER4koNuxzAKue8eb43Z1Diw==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bg: '#0b0b10',
+                        card: '#14141e',
+                        hover: '#1a1a28',
+                        border: '#272738',
+                        input: '#1e1e2e',
+                        text: '#eaeaf0',
+                        muted: '#6e6e88',
+                        flame: {
+                            DEFAULT: '#ff6b2c',
+                            light: '#ff9f43',
+                            dim: '#cc5520',
+                        },
+                        status: {
+                            ok: '#2dd4a0',
+                            error: '#f04848',
+                            warning: '#f5a623',
+                            algo: '#a78bfa',
+                        },
+                        meter: '#14b8a6',
+                    },
+                    fontFamily: {
+                        sans: ['Space Grotesk', 'sans-serif'],
+                        display: ['Playfair Display', 'serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0b0b10; }
+        ::-webkit-scrollbar-thumb { background: #272738; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #ff6b2c; }
+
+        body {
+            background-color: #0b0b10;
+            color: #eaeaf0;
+            overflow-x: hidden;
+            font-family: 'Space Grotesk', sans-serif;
+        }
+
+        .glass-header {
+            background: rgba(11, 11, 16, 0.8);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid #272738;
+            height: 52px;
+            z-index: 1000;
+        }
+
+        .nav-link-active {
+            position: relative;
+        }
+        .nav-link-active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background-color: #ff6b2c;
+        }
+
+        /* Animations */
+        @keyframes pageIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-pageIn { animation: pageIn 0.4s ease-out forwards; }
+
+        @keyframes pulseRing {
+            0% { transform: scale(0.33); opacity: 1; }
+            80%, 100% { opacity: 0; }
+        }
+        .pulse-ring {
+            position: relative;
+        }
+        .pulse-ring::before {
+            content: '';
+            position: absolute;
+            left: -8px; top: -8px; right: -8px; bottom: -8px;
+            border: 2px solid #ff6b2c;
+            border-radius: 50%;
+            animation: pulseRing 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+
+        @keyframes pulseExpand {
+            0% { transform: scale(1); opacity: 0.8; }
+            100% { transform: scale(2.5); opacity: 0; }
+        }
+        .animate-pulseExpand { animation: pulseExpand 2s infinite; }
+
+        @keyframes waitPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-waitPulse { animation: waitPulse 1.5s infinite; }
+
+        @keyframes floatUp {
+            from { transform: translateY(20px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-floatUp { animation: floatUp 0.5s ease-out forwards; }
+
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+        .animate-slideUp { animation: slideUp 0.3s ease-out forwards; }
+
+        @keyframes slideDown {
+            from { transform: translateY(-100%); }
+            to { transform: translateY(0); }
+        }
+        .animate-slideDown { animation: slideDown 0.3s ease-out forwards; }
+
+        @keyframes toastIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .animate-toastIn { animation: toastIn 0.3s ease-out forwards; }
+
+        @keyframes toastOut {
+            from { transform: translateX(0); opacity: 1; }
+            to { transform: translateX(100%); opacity: 0; }
+        }
+        .animate-toastOut { animation: toastOut 0.3s ease-in forwards; }
+
+        /* Leaflet Overrides */
+        .leaflet-container { background: #0b0b10; }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background: #14141e;
+            color: #eaeaf0;
+            border: 1px solid #272738;
+        }
+
+        /* Chart Tooltip */
+        #chartjs-tooltip {
+            opacity: 1;
+            position: absolute;
+            background: rgba(20, 20, 30, 0.9);
+            color: white;
+            border-radius: 3px;
+            transition: all .1s ease;
+            pointer-events: none;
+            transform: translate(-50%, 0);
+            border: 1px solid #272738;
+        }
+    </style>
+</head>
+<body class="bg-bg text-text selection:bg-flame/30">
+
+    <noscript>
+        <div class="p-8 text-center bg-card border border-border m-4 rounded-xl">
+            <h1 class="text-2xl font-display text-flame mb-4">LPG SmartRoute Bangalore</h1>
+            <p class="mb-4">JavaScript is required for the Dijkstra Intelligent Refuel Finder. Here are the major stations in Bangalore:</p>
+            <ul class="text-left max-w-md mx-auto space-y-2">
+                <li>• HP Indiranagar (12.9784, 77.6408)</li>
+                <li>• IOCL Koramangala (12.9352, 77.6245)</li>
+                <li>• BPCL MG Road (12.9756, 77.6070)</li>
+                <li>• HP Whitefield (12.9698, 77.7500)</li>
+                <li>• IOCL HSR (12.9116, 77.6389)</li>
+                <li>• BPCL Jayanagar (12.9299, 77.5838)</li>
+                <li>• HP Marathahalli (12.9591, 77.6974)</li>
+                <li>• IOCL Electronic City (12.8440, 77.6730)</li>
+            </ul>
+        </div>
+    </noscript>
+
+    <div id="app">
+        <!-- SPA Mount Point -->
+        <div id="loader" class="fixed inset-0 z-[2000] bg-bg flex flex-col items-center justify-center">
+            <div class="w-16 h-16 border-4 border-flame/20 border-t-flame rounded-full animate-spin"></div>
+            <p class="mt-4 font-mono text-sm text-muted">Initializing Algorithm & IoT Simulation...</p>
+        </div>
+
+        <header class="glass-header fixed top-0 w-full px-4 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-fire-flame-curved text-flame text-xl"></i>
+                <span class="font-display text-lg tracking-tight hidden sm:block">LPG <span class="text-flame">SmartRoute</span></span>
+            </div>
+            
+            <nav id="nav-desktop" class="hidden md:flex items-center gap-6 text-sm font-medium h-full">
+                <!-- Nav links will be injected here -->
+            </nav>
+
+            <div class="flex items-center gap-3">
+                <div class="relative hidden lg:block">
+                    <input type="text" id="search-input" placeholder="Search areas..." class="bg-input border border-border rounded-lg px-3 py-1 text-xs focus:outline-none focus:border-flame w-48 transition-all">
+                    <div id="search-results" class="absolute top-full mt-2 w-full bg-card border border-border rounded-lg hidden overflow-hidden z-50"></div>
+                </div>
+                <button id="mobile-menu-toggle" class="md:hidden text-xl text-text">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+                <div id="user-profile" class="flex items-center gap-2 border-l border-border pl-3">
+                    <div class="w-7 h-7 rounded-full bg-flame/20 flex items-center justify-center border border-flame/40">
+                        <i class="fa-solid fa-user text-xs text-flame"></i>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Mobile Menu Overlay -->
+        <div id="mobile-menu" class="fixed inset-0 z-[900] bg-bg/95 backdrop-blur-md hidden flex-col items-center justify-center gap-8 text-2xl font-display">
+            <!-- Nav links will be injected here -->
+        </div>
+
+        <main id="view-container" class="pt-[52px] min-h-screen">
+            <!-- Page content will be injected here -->
+        </main>
+    </div>
+
+    <!-- Modals Container -->
+    <div id="modal-container" class="fixed inset-0 z-[1500] pointer-events-none"></div>
+
+    <!-- Toasts -->
+    <div id="toast-container" class="fixed bottom-6 right-6 z-[2000] flex flex-col gap-2"></div>
+
+    <script>
+        const S = {
+            driver: {
+                lat: 12.9716,
+                lon: 77.5946,
+                regNo: '',
+                isRegistered: false,
+                currentPath: [],
+                targetStation: null
+            },
+            algo: {
+                alpha: 1.0,  // Travel time weight
+                beta: 1.5,   // Wait time weight
+                gamma: 1.5,  // Price weight
+                maxWait: 45, // mins
+                maxDist: 15, // km
+                rerouteThreshold: 10 // %
+            },
+            stations: [
+                { id: 0, name: "Jilu Auto Gas Hebbal", shortName: "Jilu Hebbal", lat: 13.0373, lon: 77.5961, address: "Viswanatha Nagenahalli Main Rd", numPumps: 4, currentQueue: 5, avgRefillTime: 6, baseWaitTime: 12, status: 'available', zone: 'North', type: 'Private', userReports: [], chats: [{user: "Ramesh", msg: "High rating/reliable!", ts: Date.now() - 300000}], lpgPricePerKg: 74.20, priceHistory: [] },
+                { id: 1, name: "Krishi Pump Nagarbhavi", shortName: "Krishi Nag", lat: 12.9592, lon: 77.5034, address: "Mallathahalli, 2nd Stage", numPumps: 3, currentQueue: 12, avgRefillTime: 5, baseWaitTime: 20, status: 'moderate', zone: 'West', type: 'Private', userReports: [], chats: [], lpgPricePerKg: 73.80, priceHistory: [] },
+                { id: 2, name: "Propel Sarjapur Rd", shortName: "Propel Sarj", lat: 12.9254, lon: 77.6480, address: "Koramangala/Jakkasandra", numPumps: 5, currentQueue: 15, avgRefillTime: 7, baseWaitTime: 35, status: 'busy', zone: 'South', type: 'Propel', userReports: [], chats: [], lpgPricePerKg: 73.50, priceHistory: [] },
+                { id: 3, name: "Essay Vidyaranyapura", shortName: "Essay Vidya", lat: 13.0782, lon: 77.5583, address: "Thindlu Main Rd", numPumps: 6, currentQueue: 8, avgRefillTime: 6, baseWaitTime: 15, status: 'moderate', zone: 'North', type: 'Private', userReports: [], chats: [], lpgPricePerKg: 72.90, priceHistory: [] },
+                { id: 4, name: "Supergas Yeshwanthpur", shortName: "Supergas Yesh", lat: 13.0232, lon: 77.5501, address: "Mahalakshmipuram", numPumps: 4, currentQueue: 4, avgRefillTime: 5, baseWaitTime: 10, status: 'available', zone: 'North-West', type: 'Supergas', userReports: [], chats: [{user: "Anil", msg: "Supergas quality is good.", ts: Date.now() - 120000}], lpgPricePerKg: 73.10, priceHistory: [] },
+                { id: 5, name: "Chanders Gandhi Nagar", shortName: "Chanders GN", lat: 12.9782, lon: 77.5794, address: "Near Freedom Park", numPumps: 3, currentQueue: 10, avgRefillTime: 6, baseWaitTime: 25, status: 'moderate', zone: 'Central', type: 'Private', userReports: [], chats: [], lpgPricePerKg: 74.50, priceHistory: [] },
+                { id: 6, name: "Go Gas Mysore Circle", shortName: "Go Gas Mys", lat: 12.9602, lon: 77.5558, address: "Mysore Circle", numPumps: 4, currentQueue: 20, avgRefillTime: 5, baseWaitTime: 40, status: 'busy', zone: 'West', type: 'Go Gas', userReports: [], chats: [], lpgPricePerKg: 73.60, priceHistory: [] },
+                { id: 7, name: "Go Gas Lal Bagh", shortName: "Go Gas LalB", lat: 12.9515, lon: 77.5855, address: "Sudhama Nagar", numPumps: 3, currentQueue: 3, avgRefillTime: 5, baseWaitTime: 8, status: 'available', zone: 'Central', type: 'Go Gas', userReports: [], chats: [], lpgPricePerKg: 74.00, priceHistory: [] },
+                { id: 8, name: "Sri Maruthi Nayandahalli", shortName: "Maruthi Nay", lat: 12.9404, lon: 77.5255, address: "Pantarapalya", numPumps: 4, currentQueue: 7, avgRefillTime: 5, baseWaitTime: 15, status: 'moderate', zone: 'West', type: 'Private', userReports: [], chats: [], lpgPricePerKg: 73.80, priceHistory: [] },
+                { id: 9, name: "Total LPG Bommasandra", shortName: "Total Bomma", lat: 12.8163, lon: 77.6915, address: "Bommasandra Village", numPumps: 5, currentQueue: 2, avgRefillTime: 4, baseWaitTime: 5, status: 'available', zone: 'South', type: 'Total', userReports: [], chats: [], lpgPricePerKg: 72.50, priceHistory: [] }
+            ],
+            map: null,
+            markers: {
+                stations: [],
+                autos: [],
+                driver: null,
+                heatmap: null,
+                route: null
+            },
+            sim: {
+                autos: [],
+                numAutos: 40,
+                lastTick: Date.now()
+            },
+            ops: [],
+            timer: null,
+            chat: {
+                activeStationId: null
+            },
+            user: null,
+            _repInt: null,
+            mapInited: false
+        };
+
+        // Initialize Price History
+        S.stations.forEach(s => {
+            s.priceHistory.push({price: s.lpgPricePerKg, ts: Date.now()});
+        });
+
+        // Utils
+        const getDist = (lat1, lon1, lat2, lon2) => {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        };
+
+        const formatTime = (mins) => {
+            if (mins < 60) return `${Math.round(mins)}m`;
+            return `${Math.floor(mins / 60)}h ${Math.round(mins % 60)}m`;
+        };
+
+        // MinHeap for Dijkstra
+        class MinHeap {
+            constructor() { this.heap = []; }
+            push(node) {
+                this.heap.push(node);
+                this._up(this.heap.length - 1);
+            }
+            pop() {
+                if (this.size() === 0) return null;
+                const min = this.heap[0];
+                const last = this.heap.pop();
+                if (this.size() > 0) {
+                    this.heap[0] = last;
+                    this._down(0);
+                }
+                return min;
+            }
+            size() { return this.heap.length; }
+            _up(i) {
+                while (i > 0) {
+                    let p = (i - 1) >> 1;
+                    if (this.heap[i].cost < this.heap[p].cost) {
+                        [this.heap[i], this.heap[p]] = [this.heap[p], this.heap[i]];
+                        i = p;
+                    } else break;
+                }
+            }
+            _down(i) {
+                while (true) {
+                    let l = i * 2 + 1, r = i * 2 + 2, min = i;
+                    if (l < this.size() && this.heap[l].cost < this.heap[min].cost) min = l;
+                    if (r < this.size() && this.heap[r].cost < this.heap[min].cost) min = r;
+                    if (min !== i) {
+                        [this.heap[i], this.heap[min]] = [this.heap[min], this.heap[i]];
+                        i = min;
+                    } else break;
+                }
+            }
+        }
+
+        // Dijkstra 3-Factor Algorithm
+        const findOptimalStation = () => {
+            const heap = new MinHeap();
+            const results = [];
+
+            S.stations.forEach(st => {
+                const dist = getDist(S.driver.lat, S.driver.lon, st.lat, st.lon);
+                const travelTime = dist * 4; // Approx 15km/h in BLR traffic
+                const waitTime = st.currentQueue * st.avgRefillTime;
+                
+                // Normalization: (price - 70) / 10
+                const normalizedPrice = (st.lpgPricePerKg - 70) / 10;
+                
+                // C = α×travelTime + β×waitTime + γ×normalizedPrice
+                // Price is normalized and scaled (* 40) so γ behaves like α/β (1.0 points ≈ 1 minute)
+                const cost = (S.algo.alpha * travelTime) + (S.algo.beta * waitTime) + (S.algo.gamma * normalizedPrice * 40); 
+                
+                const node = {
+                    ...st,
+                    dist,
+                    travelTime,
+                    waitTime,
+                    cost,
+                    feasible: waitTime <= S.algo.maxWait && dist <= S.algo.maxDist
+                };
+
+                if (node.feasible) {
+                    heap.push(node);
+                }
+                results.push(node);
+            });
+
+            const ranked = [];
+            while (heap.size() > 0) {
+                ranked.push(heap.pop());
+            }
+
+            return { ranked, all: results };
+        };
+
+        // Test the algorithm
+        console.log("Algo Test:", findOptimalStation());
+
+        const logOp = (msg, type = 'info') => {
+            const entry = { id: Date.now(), msg, type, ts: new Date().toLocaleTimeString() };
+            S.ops.unshift(entry);
+            if (S.ops.length > 50) S.ops.pop();
+            renderOpsLog();
+        };
+
+        const showToast = (msg, type = 'info') => {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const icons = { info: 'fa-circle-info', success: 'fa-circle-check', warning: 'fa-triangle-exclamation', error: 'fa-circle-xmark' };
+            const colors = { info: 'border-status-algo text-status-algo', success: 'border-status-ok text-status-ok', warning: 'border-status-warning text-status-warning', error: 'border-status-error text-status-error' };
+            
+            toast.className = `bg-card border-l-4 ${colors[type]} px-4 py-3 rounded shadow-lg flex items-center gap-3 animate-toastIn min-w-[280px]`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type]}"></i> <span class="text-sm font-medium">${msg}</span>`;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.classList.replace('animate-toastIn', 'animate-toastOut');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        };
+
+        // IoT Simulation
+        const initSim = () => {
+            for (let i = 0; i < S.sim.numAutos; i++) {
+                const station = S.stations[Math.floor(Math.random() * S.stations.length)];
+                S.sim.autos.push({
+                    id: i,
+                    lat: station.lat + (Math.random() - 0.5) * 0.05,
+                    lon: station.lon + (Math.random() - 0.5) * 0.05,
+                    angle: Math.random() * 360,
+                    speed: 0.0001 + Math.random() * 0.0002
+                });
+            }
+        };
+
+        const simTick = () => {
+            S.sim.autos.forEach(auto => {
+                auto.lat += Math.sin(auto.angle * Math.PI / 180) * auto.speed;
+                auto.lon += Math.cos(auto.angle * Math.PI / 180) * auto.speed;
+                if (Math.random() > 0.95) auto.angle += (Math.random() - 0.5) * 45;
+                
+                // Keep within Bangalore bounds (approx)
+                if (auto.lat < 12.8 || auto.lat > 13.1) auto.angle += 180;
+                if (auto.lon < 77.4 || auto.lon > 77.8) auto.angle += 180;
+            });
+
+            detectCongestion();
+            if (S.mapInited) updateMapSim();
+        };
+
+        const detectCongestion = () => {
+            S.stations.forEach(st => {
+                let count = 0;
+                S.sim.autos.forEach(auto => {
+                    if (getDist(st.lat, st.lon, auto.lat, auto.lon) < 0.2) count++;
+                });
+                
+                // Dynamic queue based on nearby autos
+                const prevQueue = st.currentQueue;
+                st.currentQueue = Math.max(2, Math.min(30, Math.floor(count * 1.5 + Math.random() * 3)));
+                
+                if (st.currentQueue > 15 && prevQueue <= 15) {
+                    logOp(`Congestion detected at ${st.shortName}: Queue ${st.currentQueue}`, 'warning');
+                    autoMonitorCheck(st);
+                }
+
+                // Update status
+                if (st.currentQueue < 8) st.status = 'available';
+                else if (st.currentQueue < 15) st.status = 'moderate';
+                else st.status = 'busy';
+            });
+        };
+
+        const autoMonitorCheck = (station) => {
+            if (S.driver.targetStation && S.driver.targetStation.id === station.id) {
+                const { ranked, all } = findOptimalStation();
+                const best = ranked[0];
+                const current = all.find(s => s.id === station.id);
+                if (best && current && best.id !== station.id) {
+                    const improvementPct = ((current.cost - best.cost) / current.cost) * 100;
+                    if (improvementPct >= S.algo.rerouteThreshold) {
+                        showRerouteModal(station, best);
+                    }
+                }
+            }
+        };
+
+        // Price Simulation
+        const priceTick = () => {
+            S.stations.forEach(st => {
+                const change = (Math.random() * 0.6) - 0.3;
+                const oldPrice = st.lpgPricePerKg;
+                st.lpgPricePerKg = Math.max(70, Math.min(80, parseFloat((st.lpgPricePerKg + change).toFixed(2))));
+                
+                if (Math.abs(st.lpgPricePerKg - oldPrice) > 0.2) {
+                    logOp(`${st.shortName} price updated to ₹${st.lpgPricePerKg}`, 'info');
+                }
+
+                st.priceHistory.push({price: st.lpgPricePerKg, ts: Date.now()});
+                if (st.priceHistory.length > 20) st.priceHistory.shift();
+            });
+            
+            if (window.location.hash === '#reports') renderReports();
+            if (window.location.hash === '#dashboard') renderDashboard();
+            if (S.mapInited) updateMapStations();
+            renderSidePanel();
+        };
+
+        const startSimulation = () => {
+            initSim();
+            setInterval(simTick, 2000);
+            setInterval(priceTick, 8000);
+
+            // Real GPS Tracking
+            if ("geolocation" in navigator) {
+                navigator.geolocation.watchPosition(
+                    (pos) => {
+                        S.driver.lat = pos.coords.latitude;
+                        S.driver.lon = pos.coords.longitude;
+                        if (S.map && S.markers.driver) {
+                            S.markers.driver.setLatLng([S.driver.lat, S.driver.lon]);
+                        }
+                        logOp(`GPS Location Updated: ${S.driver.lat.toFixed(4)}, ${S.driver.lon.toFixed(4)}`, "success");
+                    },
+                    (err) => console.warn("GPS Error:", err),
+                    { enableHighAccuracy: true }
+                );
+            }
+        };
+
+        // Router
+        const routes = {
+            home: { title: 'Home', icon: 'fa-house' },
+            map: { title: 'Live Map', icon: 'fa-map-location-dot' },
+            register: { title: 'Register', icon: 'fa-id-card' },
+            dashboard: { title: 'Dashboard', icon: 'fa-chart-pie' },
+            reports: { title: 'Reports', icon: 'fa-file-contract' },
+            blog: { title: 'Blog', icon: 'fa-newspaper' },
+            about: { title: 'About', icon: 'fa-circle-info' }
+        };
+
+        const initRouter = () => {
+            window.addEventListener('hashchange', handleRoute);
+            handleRoute();
+            renderNav();
+        };
+
+        const handleRoute = () => {
+            const hash = window.location.hash.slice(1) || 'home';
+            const [page, id] = hash.split('/');
+            
+            const container = document.getElementById('view-container');
+            container.innerHTML = `<div class="animate-pageIn" id="page-${page}"></div>`;
+            const pageEl = document.getElementById(`page-${page}`);
+
+            // Global UI resets
+            if (page !== 'map') destroyMap();
+            if (page !== 'reports') clearInterval(S._repInt);
+
+            switch(page) {
+                case 'home': renderHome(pageEl); break;
+                case 'map': 
+                    destroyMap(); 
+                    renderMapPage(pageEl); 
+                    break;
+                case 'register': renderRegister(pageEl); break;
+                case 'dashboard': renderDashboard(pageEl); break;
+                case 'reports': renderReportsPage(pageEl); break;
+                case 'blog': renderBlog(pageEl, id); break;
+                case 'about': renderAbout(pageEl); break;
+                default: renderHome(pageEl);
+            }
+
+            updateNavLinks();
+            window.scrollTo(0,0);
+            if (document.getElementById('mobile-menu')) document.getElementById('mobile-menu').classList.add('hidden');
+        };
+
+        const renderNav = () => {
+            const desktopNav = document.getElementById('nav-desktop');
+            const mobileMenu = document.getElementById('mobile-menu');
+            
+            let navHtml = '';
+            Object.entries(routes).forEach(([key, route]) => {
+                navHtml += `<a href="#${key}" data-route="${key}" class="nav-link flex items-center gap-2 px-1 transition-colors hover:text-flame">
+                    <i class="fa-solid ${route.icon} md:hidden lg:inline"></i>
+                    <span>${route.title}</span>
+                </a>`;
+            });
+
+            desktopNav.innerHTML = navHtml;
+            mobileMenu.innerHTML = `<button id="close-menu" class="absolute top-6 right-6 text-3xl"><i class="fa-solid fa-xmark"></i></button>` + navHtml;
+            
+            document.getElementById('mobile-menu-toggle').onclick = () => mobileMenu.classList.remove('hidden');
+            mobileMenu.addEventListener('click', (e) => {
+                if (e.target.closest('#close-menu') || e.target.tagName === 'A') {
+                    mobileMenu.classList.add('hidden');
+                }
+            });
+        };
+
+        const updateNavLinks = () => {
+            const hash = window.location.hash.slice(1) || 'home';
+            const page = hash.split('/')[0];
+            document.querySelectorAll('.nav-link').forEach(link => {
+                if (link.getAttribute('data-route') === page) {
+                    link.classList.add('nav-link-active', 'text-flame');
+                } else {
+                    link.classList.remove('nav-link-active', 'text-flame');
+                }
+            });
+        };
+
+        const renderPriceMeter = (price, _min, _max, compact = true) => {
+            const prices = S.stations.map(s => s.lpgPricePerKg);
+            const min = Math.min(...prices);
+            const max = Math.max(...prices);
+            const range = max - min || 1;
+            const percent = ((price - min) / range) * 100;
+            
+            let color = '#f04848';
+            if (percent < 25) color = '#2dd4a0';
+            else if (percent < 50) color = '#14b8a6';
+            else if (percent < 75) color = '#f5a623';
+
+            const tag = price === min ? '<span class="text-[9px] px-1 bg-status-ok/20 text-status-ok rounded font-bold">CHEAPEST</span>' : 
+                        price === max ? '<span class="text-[9px] px-1 bg-status-error/20 text-status-error rounded font-bold">HIGHEST</span>' : '';
+
+            return `
+                <div class="flex flex-col gap-1 w-full">
+                    <div class="flex justify-between items-center">
+                        <span class="${compact ? 'text-[11px]' : 'text-sm'} font-mono font-bold">₹${price.toFixed(2)}</span>
+                        ${tag}
+                    </div>
+                    <div class="w-full h-[${compact ? '6px' : '8px'}] bg-input rounded-full overflow-hidden">
+                        <div class="h-full transition-all duration-1000" style="width: ${percent}%; background-color: ${color}"></div>
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderHome = (el) => {
+            const { ranked } = findOptimalStation();
+            const top = ranked[0] || S.stations[0];
+
+            el.innerHTML = `
+                <section class="px-6 py-12 md:py-20 flex flex-col items-center text-center gap-6 max-w-5xl mx-auto">
+                    <div class="inline-flex items-center gap-2 px-3 py-1 bg-flame/10 border border-flame/30 rounded-full text-flame text-xs font-bold animate-bounce">
+                        <i class="fa-solid fa-bolt"></i> DIJKSTRA ALGORITHM v2.4 ACTIVE
+                    </div>
+                    <h1 class="text-4xl md:text-7xl font-display leading-tight italic">
+                        Bangalore's Smartest <br/> <span class="text-flame not-italic font-black">LPG Navigator</span>
+                    </h1>
+                    <p class="text-muted text-lg max-w-2xl">
+                        Optimize your earnings. Our 3-factor MinHeap algorithm prunes busy stations and finds the lowest prices in real-time.
+                    </p>
+                    <div class="flex gap-4 mt-4">
+                        <a href="#map" class="bg-flame hover:bg-flame-dim text-white px-8 py-3 rounded-lg font-bold transition-all shadow-lg shadow-flame/20">Launch Live Map</a>
+                        <a href="#register" class="bg-card border border-border hover:border-flame/50 px-8 py-3 rounded-lg font-bold transition-all">Driver Registration</a>
+                    </div>
+                </section>
+
+                <section class="px-6 pb-20 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 max-w-7xl mx-auto">
+                    ${S.stations.slice(0, 4).map(st => `
+                        <div class="bg-card border border-border p-5 rounded-xl hover:border-flame/40 transition-all group cursor-pointer" onclick="location.hash='#map'; setTimeout(()=>openStationDetail(${st.id}), 100)">
+                            <div class="flex justify-between items-start mb-4">
+                                <div class="w-10 h-10 bg-bg rounded-lg flex items-center justify-center text-flame group-hover:scale-110 transition-transform">
+                                    <i class="fa-solid fa-gas-pump"></i>
+                                </div>
+                                <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded ${st.status === 'available' ? 'bg-status-ok/20 text-status-ok' : st.status === 'moderate' ? 'bg-status-warning/20 text-status-warning' : 'bg-status-error/20 text-status-error'}">
+                                    ${st.status}
+                                </span>
+                            </div>
+                            <h3 class="font-bold text-lg mb-1">${st.name}</h3>
+                            <p class="text-muted text-xs mb-4"><i class="fa-solid fa-users-line mr-1"></i> ${st.currentQueue} vehicles in queue</p>
+                            ${renderPriceMeter(st.lpgPricePerKg)}
+                        </div>
+                    `).join('')}
+                </section>
+
+                <section class="bg-card/50 border-y border-border px-6 py-16">
+                    <div class="max-w-7xl mx-auto grid md:grid-cols-2 gap-12 items-center">
+                        <div>
+                            <h2 class="text-3xl font-display mb-6 italic">How the <span class="text-status-algo">Algorithm</span> Works</h2>
+                            <div class="space-y-6">
+                                <div class="flex gap-4">
+                                    <div class="w-12 h-12 shrink-0 bg-status-algo/10 rounded-xl flex items-center justify-center text-status-algo border border-status-algo/30">
+                                        <i class="fa-solid fa-microchip"></i>
+                                    </div>
+                                    <div>
+                                        <h4 class="font-bold mb-1">3-Factor Composite Cost</h4>
+                                        <p class="text-sm text-muted">Cost C = α×travel + β×wait + γ×price. MinHeap extracts the minimum-cost pump considering time AND money.</p>
+                                    </div>
+                                </div>
+                                <div class="flex gap-4">
+                                    <div class="w-12 h-12 shrink-0 bg-flame/10 rounded-xl flex items-center justify-center text-flame border border-flame/30">
+                                        <i class="fa-solid fa-filter"></i>
+                                    </div>
+                                    <div>
+                                        <h4 class="font-bold mb-1">Dynamic Pruning</h4>
+                                        <p class="text-sm text-muted">Pumps exceeding distance or wait-time thresholds are automatically removed from the candidate pool.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-bg border border-border p-6 rounded-2xl font-mono text-xs overflow-hidden relative">
+                            <div class="absolute top-2 right-2 flex gap-1">
+                                <div class="w-2 h-2 rounded-full bg-status-error"></div>
+                                <div class="w-2 h-2 rounded-full bg-status-warning"></div>
+                                <div class="w-2 h-2 rounded-full bg-status-ok"></div>
+                            </div>
+                            <p class="text-status-algo mb-2">// Dijkstra Cost Function</p>
+                            <p class="text-text"><span class="text-flame">function</span> <span class="text-status-ok">calculateCost</span>(st) {</p>
+                            <p class="pl-4 text-muted">const t = getTravelTime(st);</p>
+                            <p class="pl-4 text-muted">const w = st.queue * st.avgRefill;</p>
+                            <p class="pl-4 text-muted">const p = (st.price - 70) / 10;</p>
+                            <p class="pl-4 text-text"><span class="text-flame">return</span> (α * t) + (β * w) + (γ * p);</p>
+                            <p class="text-text">}</p>
+                            <div class="mt-4 pt-4 border-t border-border flex justify-between items-center">
+                                <span class="text-muted">Current Best Option:</span>
+                                <span class="text-status-ok font-bold">${top.shortName}</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            `;
+        };
+
+        const renderRegister = (el) => {
+            el.innerHTML = `
+                <div class="max-w-4xl mx-auto px-6 py-12">
+                    <div class="grid md:grid-cols-2 gap-12">
+                        <div>
+                            <h2 class="text-3xl font-display mb-6">Driver <span class="text-flame">Registration</span></h2>
+                            <p class="text-muted mb-8">Join the network of 25,000+ Bangalore auto drivers. Get priority reroute alerts and contribute to live queue reports.</p>
+                            <div class="space-y-4">
+                                <div class="flex items-center gap-4 p-4 bg-card rounded-xl border border-border">
+                                    <i class="fa-solid fa-location-crosshairs text-flame"></i>
+                                    <div><p class="text-sm font-bold">Real-time GPS Tracking</p><p class="text-xs text-muted">We use your location to calculate ETAs.</p></div>
+                                </div>
+                                <div class="flex items-center gap-4 p-4 bg-card rounded-xl border border-border">
+                                    <i class="fa-solid fa-bell text-status-warning"></i>
+                                    <div><p class="text-sm font-bold">Smart Reroute Alerts</p><p class="text-xs text-muted">Get notified if your destination gets busy.</p></div>
+                                </div>
+                            </div>
+                        </div>
+                        <form id="reg-form" class="bg-card p-8 rounded-2xl border border-border space-y-6">
+                            <div>
+                                <label class="block text-xs font-bold text-muted uppercase mb-2">Auto Registration No.</label>
+                                <input type="text" id="reg-no" required placeholder="KA 01 AB 1234" class="w-full bg-input border border-border rounded-lg p-3 text-sm focus:border-flame outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-muted uppercase mb-2">Preferred Station Area</label>
+                                <select id="reg-area" class="w-full bg-input border border-border rounded-lg p-3 text-sm focus:border-flame outline-none appearance-none">
+                                    <option value="">Select an area...</option>
+                                    <option>Indiranagar</option>
+                                    <option>Koramangala</option>
+                                    <option>HSR Layout</option>
+                                    <option>Jayanagar</option>
+                                    <option>Electronic City</option>
+                                    <option>Whitefield</option>
+                                </select>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <input type="checkbox" id="reg-share" class="accent-flame">
+                                <label for="reg-share" class="text-xs text-muted">I agree to share my GPS location for better algorithm accuracy.</label>
+                            </div>
+                            <button type="submit" class="w-full bg-flame py-3 rounded-lg font-bold hover:bg-flame-dim transition-colors">Complete Registration</button>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.getElementById('reg-form').onsubmit = (e) => {
+                e.preventDefault();
+                S.driver.regNo = document.getElementById('reg-no').value;
+                S.driver.isRegistered = true;
+                localStorage.setItem('driver_reg', S.driver.regNo);
+                showToast(`Welcome, ${S.driver.regNo}!`, 'success');
+                location.hash = '#dashboard';
+            };
+        };
+
+        const renderDashboard = (el) => {
+            if (!S.driver.isRegistered) {
+                el.innerHTML = `<div class="p-20 text-center"><h2 class="text-2xl font-display mb-4">Registration Required</h2><a href="#register" class="bg-flame px-6 py-2 rounded">Go to Register</a></div>`;
+                return;
+            }
+
+            const { ranked } = findOptimalStation();
+            const cheapest = [...S.stations].sort((a,b) => a.lpgPricePerKg - b.lpgPricePerKg)[0];
+            const top = ranked[0];
+
+            const fuelSavings = ranked[ranked.length - 1].lpgPricePerKg - top.lpgPricePerKg;
+
+            el.innerHTML = `
+                <div class="max-w-7xl mx-auto px-6 py-10">
+                    <div class="bg-gradient-to-r from-status-algo/20 to-flame/10 border border-status-algo/30 p-8 rounded-2xl mb-8 flex flex-col md:flex-row justify-between items-center gap-6">
+                        <div>
+                            <h2 class="text-2xl font-display italic mb-2">Profit <span class="text-status-algo">Optimization</span> Dashboard</h2>
+                            <p class="text-muted text-sm">Best choice: <span class="text-text font-bold">${top.name}</span> saving <span class="text-status-ok font-bold">₹${fuelSavings.toFixed(2)}/kg</span> vs highest.</p>
+                        </div>
+                        <div class="flex gap-4">
+                            <div class="bg-bg/60 backdrop-blur-sm border border-border p-4 rounded-xl flex items-center gap-4">
+                                <div class="w-10 h-10 bg-status-algo/20 rounded-full flex items-center justify-center text-status-algo"><i class="fa-solid fa-clock"></i></div>
+                                <div>
+                                    <p class="text-[10px] text-muted uppercase font-bold">Time Profit</p>
+                                    <p class="font-bold text-sm">${Math.round(top.travelTime + top.waitTime)}m total</p>
+                                </div>
+                            </div>
+                            <div class="bg-bg/60 backdrop-blur-sm border border-border p-4 rounded-xl flex items-center gap-4">
+                                <div class="w-10 h-10 bg-status-ok/20 rounded-full flex items-center justify-center text-status-ok"><i class="fa-solid fa-coins"></i></div>
+                                <div>
+                                    <p class="text-[10px] text-muted uppercase font-bold">Fuel Profit</p>
+                                    <p class="font-bold text-sm">₹${top.lpgPricePerKg.toFixed(2)}/kg</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <h3 class="font-display text-xl mb-6 italic">Ranked Refuel Options</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        ${ranked.slice(0, 6).map((st, i) => `
+                            <div class="bg-card border border-border p-6 rounded-2xl relative overflow-hidden">
+                                ${i === 0 ? '<div class="absolute -right-10 top-5 bg-flame text-white text-[10px] font-bold py-1 px-12 rotate-45">RECOMMENDED</div>' : ''}
+                                <div class="flex justify-between items-start mb-6">
+                                    <div>
+                                        <h4 class="font-bold text-lg">${st.name}</h4>
+                                        <p class="text-xs text-muted">${st.zone} Zone • ${st.dist.toFixed(1)} km away</p>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="text-xs font-mono text-status-algo">Cost Score</p>
+                                        <p class="text-xl font-mono font-bold">${st.cost.toFixed(1)}</p>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div class="flex justify-between text-xs">
+                                        <span class="text-muted">Travel: ${Math.round(st.travelTime)}m</span>
+                                        <span class="text-muted">Wait: ${st.waitTime}m</span>
+                                    </div>
+                                    ${renderPriceMeter(st.lpgPricePerKg, 0, 0, false)}
+                                    <button onclick="location.hash='#map'; setTimeout(()=>setRoute(${st.id}), 200)" class="w-full py-2 bg-input border border-border rounded-lg text-sm font-bold hover:border-flame transition-colors">Set Route</button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderReportsPage = (el) => {
+            el.innerHTML = `
+                <div class="max-w-7xl mx-auto px-6 py-10">
+                    <h2 class="text-3xl font-display mb-8 italic">Network <span class="text-flame">Analytics</span></h2>
+                    
+                    <div id="report-stats" class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+                        <!-- Stat cards injected here -->
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
+                        <div class="lg:col-span-2 bg-card border border-border p-6 rounded-2xl">
+                            <h4 class="font-bold mb-4">LPG Price Comparison (₹/kg)</h4>
+                            <canvas id="priceChart" height="200"></canvas>
+                        </div>
+                        <div class="bg-card border border-border p-6 rounded-2xl">
+                            <h4 class="font-bold mb-4">Station Status Mix</h4>
+                            <canvas id="statusChart" height="250"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="bg-card border border-border rounded-2xl overflow-hidden">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-bg text-muted font-mono text-[10px] uppercase">
+                                <tr>
+                                    <th class="p-4">Station</th>
+                                    <th class="p-4">Queue</th>
+                                    <th class="p-4">Wait Time</th>
+                                    <th class="p-4">Current Price</th>
+                                    <th class="p-4">Trend</th>
+                                </tr>
+                            </thead>
+                            <tbody id="report-table-body">
+                                <!-- Table rows injected here -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+            
+            clearInterval(S._repInt);
+            renderReports();
+            S._repInt = setInterval(renderReports, 5000);
+        };
+
+        const renderReports = () => {
+            const stats = {
+                available: S.stations.filter(s => s.status === 'available').length,
+                moderate: S.stations.filter(s => s.status === 'moderate').length,
+                busy: S.stations.filter(s => s.status === 'busy').length,
+                avgWait: Math.round(S.stations.reduce((acc, s) => acc + s.currentQueue * s.avgRefillTime, 0) / S.stations.length),
+                cheapest: [...S.stations].sort((a,b) => a.lpgPricePerKg - b.lpgPricePerKg)[0]
+            };
+
+            const statsEl = document.getElementById('report-stats');
+            if (statsEl) {
+                statsEl.innerHTML = `
+                    <div class="bg-card border border-border p-4 rounded-xl">
+                        <p class="text-[10px] text-muted font-bold uppercase mb-1">Available</p>
+                        <p class="text-2xl font-display text-status-ok">${stats.available}</p>
+                    </div>
+                    <div class="bg-card border border-border p-4 rounded-xl">
+                        <p class="text-[10px] text-muted font-bold uppercase mb-1">Moderate</p>
+                        <p class="text-2xl font-display text-status-warning">${stats.moderate}</p>
+                    </div>
+                    <div class="bg-card border border-border p-4 rounded-xl">
+                        <p class="text-[10px] text-muted font-bold uppercase mb-1">Busy</p>
+                        <p class="text-2xl font-display text-status-error">${stats.busy}</p>
+                    </div>
+                    <div class="bg-card border border-border p-4 rounded-xl">
+                        <p class="text-[10px] text-muted font-bold uppercase mb-1">Avg Wait</p>
+                        <p class="text-2xl font-display text-text">${stats.avgWait}m</p>
+                    </div>
+                    <div class="bg-card border border-border p-4 rounded-xl border-l-4 border-l-status-ok">
+                        <p class="text-[10px] text-muted font-bold uppercase mb-1">Cheapest LPG</p>
+                        <p class="text-lg font-bold text-status-ok truncate">${stats.cheapest.shortName}</p>
+                        <p class="text-xs font-mono">₹${stats.cheapest.lpgPricePerKg.toFixed(2)}</p>
+                    </div>
+                `;
+            }
+
+            const tableBody = document.getElementById('report-table-body');
+            if (tableBody) {
+                tableBody.innerHTML = S.stations.map(st => {
+                    const lastPrice = st.priceHistory.length > 1 ? st.priceHistory[st.priceHistory.length-2].price : st.lpgPricePerKg;
+                    const diff = st.lpgPricePerKg - lastPrice;
+                    const trend = diff > 0 ? '<i class="fa-solid fa-arrow-trend-up text-status-error"></i>' : diff < 0 ? '<i class="fa-solid fa-arrow-trend-down text-status-ok"></i>' : '<i class="fa-solid fa-minus text-muted"></i>';
+                    
+                    return `
+                        <tr class="border-t border-border hover:bg-hover/50 transition-colors">
+                            <td class="p-4 font-bold">${st.name}</td>
+                            <td class="p-4 text-muted">${st.currentQueue} vehicles</td>
+                            <td class="p-4 font-mono">${st.currentQueue * st.avgRefillTime}m</td>
+                            <td class="p-4">${renderPriceMeter(st.lpgPricePerKg)}</td>
+                            <td class="p-4 text-center">${trend}</td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            initCharts(stats);
+        };
+
+        let priceChart, statusChart;
+        const initCharts = (stats) => {
+            const ctxP = document.getElementById('priceChart');
+            const ctxS = document.getElementById('statusChart');
+            if (!ctxP || !ctxS) return;
+
+            if (priceChart) priceChart.destroy();
+            if (statusChart) statusChart.destroy();
+
+            const prices = S.stations.map(s => s.lpgPricePerKg);
+            const colors = prices.map(p => {
+                const pct = (p - 70) / 10;
+                if (pct < 0.25) return '#2dd4a0';
+                if (pct < 0.5) return '#14b8a6';
+                if (pct < 0.75) return '#f5a623';
+                return '#f04848';
+            });
+
+            priceChart = new Chart(ctxP, {
+                type: 'bar',
+                data: {
+                    labels: S.stations.map(s => s.shortName),
+                    datasets: [{
+                        label: 'LPG Price',
+                        data: prices,
+                        backgroundColor: colors,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    plugins: { legend: { display: false } },
+                    scales: { 
+                        x: { min: 70, max: 80, grid: { color: '#272738' }, ticks: { color: '#6e6e88' } },
+                        y: { grid: { display: false }, ticks: { color: '#6e6e88' } }
+                    }
+                }
+            });
+
+            statusChart = new Chart(ctxS, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Available', 'Moderate', 'Busy'],
+                    datasets: [{
+                        data: [stats.available, stats.moderate, stats.busy],
+                        backgroundColor: ['#2dd4a0', '#f5a623', '#f04848'],
+                        borderWidth: 0,
+                        hoverOffset: 10
+                    }]
+                },
+                options: {
+                    cutout: '70%',
+                    plugins: { 
+                        legend: { position: 'bottom', labels: { color: '#6e6e88', usePointStyle: true, padding: 20 } }
+                    }
+                }
+            });
+        };
+
+        const renderAbout = (el) => {
+            el.innerHTML = `
+                <div class="max-w-4xl mx-auto px-6 py-12">
+                    <h2 class="text-4xl font-display mb-8 italic">About <span class="text-flame">SmartRoute</span></h2>
+                    <div class="prose prose-invert max-w-none text-muted space-y-6">
+                        <p>LPG SmartRoute is a specialized navigation tool for the auto-rickshaw community in Bangalore. Our mission is to reduce fuel search time and maximize driver daily income by using advanced pathfinding algorithms.</p>
+                        
+                        <h4 class="text-text font-bold text-xl">The 3-Factor Dijkstra Engine</h4>
+                        <p>Unlike standard GPS apps that only look at distance, our engine considers three distinct weights for every station:</p>
+                        <ul class="list-disc pl-6 space-y-2">
+                            <li><strong class="text-text">Travel Time (α):</strong> Estimated time to reach the pump through current traffic.</li>
+                            <li><strong class="text-text">Wait Time (β):</strong> Live queue length multiplied by the pump's historical service speed.</li>
+                            <li><strong class="text-text">Normalized Price (γ):</strong> Real-time fuel price fluctuations scaled between 0 and 1.</li>
+                        </ul>
+
+                        <div class="bg-card p-6 rounded-xl border border-border font-mono text-xs overflow-x-auto">
+                            <p class="text-status-algo mb-2">// MinHeap Priority Calculation</p>
+                            <p>normalizedPrice = (price - 70.0) / 10.0;</p>
+                            <p>C = (α * travelTime) + (β * waitTime) + (γ * normalizedPrice * 40);</p>
+                        </div>
+
+                        <h4 class="text-text font-bold text-xl">Privacy & Open Data</h4>
+                        <p>We believe in the power of shared information. By registering your auto, you contribute to the live heatmap that helps other drivers avoid congested areas.</p>
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderBlog = (el, id) => {
+            const posts = [
+                { id: 1, title: "Optimizing Your Route in HSR Layout", date: "Oct 24, 2023", excerpt: "How new HP stations are changing the traffic flow for auto drivers..." },
+                { id: 2, title: "LPG Price Trends in Bangalore", date: "Oct 22, 2023", excerpt: "Electronic City continues to offer the lowest rates, but is the drive worth it?" }
+            ];
+
+            if (id) {
+                const post = posts.find(p => p.id == id) || posts[0];
+                el.innerHTML = `
+                    <div class="max-w-3xl mx-auto px-6 py-12">
+                        <a href="#blog" class="text-flame text-sm mb-4 inline-block">← Back to Blog</a>
+                        <h1 class="text-4xl font-display mb-4 italic">${post.title}</h1>
+                        <p class="text-muted text-sm mb-8">Published on ${post.date}</p>
+                        <div class="text-muted leading-relaxed space-y-4">
+                            <p>Full content for "${post.title}" would go here. Lorem ipsum dolor sit amet, consectetur adipiscing elit. S.algo factors help us understand that even a small price difference can impact monthly earnings significantly for full-time drivers.</p>
+                        </div>
+                    </div>
+                `;
+            } else {
+                el.innerHTML = `
+                    <div class="max-w-5xl mx-auto px-6 py-12">
+                        <h2 class="text-3xl font-display mb-10 italic text-center">Driver's <span class="text-flame">Pulse</span> Blog</h2>
+                        <div class="grid md:grid-cols-2 gap-8">
+                            ${posts.map(p => `
+                                <div class="bg-card border border-border p-6 rounded-2xl hover:border-flame/40 transition-all">
+                                    <p class="text-xs text-muted mb-2">${p.date}</p>
+                                    <h3 class="font-bold text-xl mb-3">${p.title}</h3>
+                                    <p class="text-muted text-sm mb-6">${p.excerpt}</p>
+                                    <a href="#blog/${p.id}" class="text-flame font-bold text-sm">Read More →</a>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+        };
+
+        // Map Logic
+        const renderMapPage = (el) => {
+            el.innerHTML = `
+                <div class="relative h-[calc(100vh-52px)] w-full overflow-hidden flex">
+                    <div id="map-side-panel" class="w-80 h-full bg-card border-r border-border z-10 hidden md:flex flex-col">
+                        <!-- Side panel content -->
+                    </div>
+                    <div id="map-canvas" class="flex-1 h-full z-0"></div>
+                    
+                    <button id="map-fab" onclick="openPlayground()" class="fixed bottom-6 right-6 w-14 h-14 bg-flame text-white rounded-full shadow-2xl flex items-center justify-center text-xl z-20 hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-flask"></i>
+                    </button>
+
+                    <div id="eta-widget" class="fixed top-20 left-1/2 -translate-x-1/2 bg-card/90 backdrop-blur border border-border px-6 py-2 rounded-full hidden z-20 shadow-xl items-center gap-4">
+                        <div class="flex items-center gap-2 text-status-ok font-bold">
+                            <i class="fa-solid fa-location-arrow animate-bounce"></i>
+                            <span id="eta-time">--</span>
+                        </div>
+                        <div class="w-px h-4 bg-border"></div>
+                        <div class="text-xs text-muted" id="eta-dest">Heading to Station...</div>
+                        <button onclick="cancelRoute()" class="text-status-error text-xs font-bold ml-2">CANCEL</button>
+                    </div>
+                </div>
+            `;
+            
+            setTimeout(initMap, 50);
+            renderSidePanel();
+        };
+
+        const destroyMap = () => {
+            if (S.map) {
+                try {
+                    S.markers.stations.forEach(m => S.map.removeLayer(m));
+                    S.markers.autos.forEach(m => S.map.removeLayer(m));
+                    if (S.markers.driver) S.map.removeLayer(S.markers.driver);
+                    if (S.markers.heatmap) S.map.removeLayer(S.markers.heatmap);
+                    if (S.markers.route) S.map.removeLayer(S.markers.route);
+                    S.map.off();
+                    S.map.remove();
+                } catch (e) { console.error("Map destroy error:", e); }
+            }
+            S.map = null;
+            S.markers = { stations: [], autos: [], driver: null, heatmap: null, route: null };
+            S.mapInited = false;
+        };
+
+        const initMap = () => {
+            if (S.mapInited) return;
+            
+            S.map = L.map('map-canvas', { zoomControl: false }).setView([S.driver.lat, S.driver.lon], 13);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '© OpenStreetMap contributors © CARTO'
+            }).addTo(S.map);
+
+            updateMapStations();
+            updateMapSim();
+            
+            S.markers.driver = L.marker([S.driver.lat, S.driver.lon], {
+                icon: L.divIcon({
+                    className: 'pulse-ring',
+                    html: `<div class="w-4 h-4 bg-flame rounded-full border-2 border-white"></div>`,
+                    iconSize: [16, 16]
+                })
+            }).addTo(S.map);
+
+            S.mapInited = true;
+            if (S.driver.targetStation) setRoute(S.driver.targetStation.id, false);
+        };
+
+        const updateMapStations = () => {
+            if (!S.map) return;
+            S.markers.stations.forEach(m => S.map.removeLayer(m));
+            S.markers.stations = [];
+
+            S.stations.forEach(st => {
+                const color = st.status === 'available' ? '#2dd4a0' : st.status === 'moderate' ? '#f5a623' : '#f04848';
+                const m = L.marker([st.lat, st.lon], {
+                    icon: L.divIcon({
+                        className: '',
+                        html: `
+                            <div class="relative flex flex-col items-center">
+                                <div class="bg-card border-2 border-[${color}] px-2 py-0.5 rounded shadow-lg text-[9px] font-bold whitespace-nowrap mb-1">
+                                    ₹${st.lpgPricePerKg.toFixed(1)}
+                                </div>
+                                <div class="w-6 h-6 bg-[${color}] rounded-full border-2 border-card flex items-center justify-center text-card shadow-lg hover:scale-125 transition-transform">
+                                    <i class="fa-solid fa-gas-pump text-[10px]"></i>
+                                </div>
+                            </div>
+                        `,
+                        iconSize: [40, 40],
+                        iconAnchor: [20, 35]
+                    })
+                }).addTo(S.map);
+                
+                m.on('click', () => openStationDetail(st.id));
+                S.markers.stations.push(m);
+            });
+        };
+
+        const updateMapSim = () => {
+            if (!S.map) return;
+            S.markers.autos.forEach(m => S.map.removeLayer(m));
+            S.markers.autos = [];
+
+            const heatData = [];
+            S.sim.autos.forEach(auto => {
+                const m = L.circleMarker([auto.lat, auto.lon], {
+                    radius: 3,
+                    fillColor: '#6e6e88',
+                    color: '#000',
+                    weight: 0,
+                    fillOpacity: 0.6
+                }).addTo(S.map);
+                S.markers.autos.push(m);
+                heatData.push([auto.lat, auto.lon, 0.5]);
+            });
+
+            if (S.markers.heatmap) S.map.removeLayer(S.markers.heatmap);
+            // heatmap is toggleable, let's keep it off by default but ready
+            S.markers.heatmap = L.heatLayer(heatData, { radius: 25, blur: 15, max: 1.0, gradient: { 0.4: '#1e1e2e', 0.6: '#cc5520', 1: '#ff6b2c' } });
+        };
+
+        const renderSidePanel = () => {
+            const panel = document.getElementById('map-side-panel');
+            if (!panel) return;
+            
+            const { ranked } = findOptimalStation();
+            panel.innerHTML = `
+                <div class="p-4 border-b border-border">
+                    <h3 class="font-display italic text-lg">Optimal <span class="text-status-algo">Routes</span></h3>
+                </div>
+                <div class="flex-1 overflow-y-auto p-2 space-y-2">
+                    ${ranked.map(st => `
+                        <div class="p-3 bg-bg border border-border rounded-xl hover:border-flame/40 cursor-pointer transition-all group" onclick="openStationDetail(${st.id})">
+                            <div class="flex justify-between items-start mb-2">
+                                <span class="text-sm font-bold">${st.shortName}</span>
+                                <span class="text-[10px] text-muted">${st.dist.toFixed(1)} km</span>
+                            </div>
+                            <div class="flex justify-between text-[10px] mb-2">
+                                <span class="text-status-ok font-bold">${st.currentQueue * st.avgRefillTime}m wait</span>
+                                <span class="text-status-algo font-mono">Score: ${st.cost.toFixed(1)}</span>
+                            </div>
+                            ${renderPriceMeter(st.lpgPricePerKg)}
+                        </div>
+                    `).join('')}
+                </div>
+                <div id="ops-log-mini" class="h-32 bg-bg border-t border-border p-3 overflow-hidden">
+                    <!-- Mini ops log -->
+                </div>
+            `;
+            renderOpsLog();
+        };
+
+        const renderOpsLog = () => {
+            const el = document.getElementById('ops-log-mini');
+            if (!el) return;
+            el.innerHTML = `
+                <div class="flex justify-between items-center mb-1">
+                    <span class="text-[9px] font-bold text-muted uppercase tracking-widest">Operations Log</span>
+                    <i class="fa-solid fa-terminal text-[9px] text-status-algo"></i>
+                </div>
+                <div class="space-y-1 font-mono text-[9px]">
+                    ${S.ops.slice(0, 5).map(op => `
+                        <div class="flex gap-2">
+                            <span class="text-muted shrink-0">${op.ts}</span>
+                            <span class="${op.type === 'warning' ? 'text-status-warning' : op.type === 'error' ? 'text-status-error' : 'text-text'} truncate">${op.msg}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        };
+
+        const setRoute = (stationId, pan = true) => {
+            const st = S.stations.find(s => s.id === stationId);
+            S.driver.targetStation = st;
+            
+            if (S.markers.route) S.map.removeLayer(S.markers.route);
+            
+            // Dashed line route
+            S.markers.route = L.polyline([[S.driver.lat, S.driver.lon], [st.lat, st.lon]], {
+                color: '#ff6b2c',
+                weight: 3,
+                dashArray: '10, 10',
+                opacity: 0.8
+            }).addTo(S.map);
+
+            if (pan) S.map.fitBounds(S.markers.route.getBounds(), { padding: [50, 50] });
+            
+            const widget = document.getElementById('eta-widget');
+            widget.classList.remove('hidden');
+            widget.classList.add('flex');
+            document.getElementById('eta-time').innerText = `${Math.round(getDist(S.driver.lat, S.driver.lon, st.lat, st.lon) * 4)} mins`;
+            document.getElementById('eta-dest').innerText = `Heading to ${st.shortName}`;
+            
+            showToast(`Route set to ${st.name}`, 'success');
+        };
+
+        const cancelRoute = () => {
+            S.driver.targetStation = null;
+            if (S.markers.route) S.map.removeLayer(S.markers.route);
+            document.getElementById('eta-widget').classList.add('hidden');
+            document.getElementById('eta-widget').classList.remove('flex');
+            showToast(`Route cancelled`, 'info');
+        };
+
+        const closeModal = () => {
+            document.getElementById('modal-container').innerHTML = '';
+            document.getElementById('modal-container').classList.add('pointer-events-none');
+        };
+
+        const openModal = (html) => {
+            const container = document.getElementById('modal-container');
+            container.innerHTML = `
+                <div class="fixed inset-0 bg-bg/80 backdrop-blur-sm flex items-center justify-center p-4 z-[1600] pointer-events-auto overflow-y-auto">
+                    <div class="animate-floatUp w-full max-w-2xl">
+                        ${html}
+                    </div>
+                </div>
+            `;
+            container.classList.remove('pointer-events-none');
+        };
+
+        const openStationDetail = (id) => {
+            const st = S.stations.find(s => s.id === id);
+            const dist = getDist(S.driver.lat, S.driver.lon, st.lat, st.lon);
+            const travel = dist * 4;
+            const wait = st.currentQueue * st.avgRefillTime;
+            const normP = (st.lpgPricePerKg - 70) / 10;
+            const totalC = (S.algo.alpha * travel) + (S.algo.beta * wait) + (S.algo.gamma * normP * 40);
+
+            const sorted = [...S.stations].sort((a,b) => a.lpgPricePerKg - b.lpgPricePerKg);
+            const rank = sorted.findIndex(s => s.id === st.id) + 1;
+            const savings = sorted[sorted.length-1].lpgPricePerKg - st.lpgPricePerKg;
+
+            openModal(`
+                <div class="bg-card border border-border rounded-2xl overflow-hidden shadow-2xl">
+                    <div class="p-6 border-b border-border flex justify-between items-center">
+                        <h2 class="text-2xl font-display italic">${st.name}</h2>
+                        <button onclick="closeModal()" class="text-muted hover:text-text text-xl"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div class="p-8 space-y-8">
+                        <div class="grid grid-cols-2 gap-8">
+                            <div>
+                                <p class="text-xs font-bold text-muted uppercase mb-4 tracking-widest">Live Price Metrics</p>
+                                <div class="flex items-center justify-between mb-2">
+                                    <div class="flex items-baseline gap-2">
+                                        <span class="text-4xl font-mono font-bold text-status-ok">₹${st.lpgPricePerKg.toFixed(2)}</span>
+                                        <span class="text-xs text-muted">/ kg</span>
+                                    </div>
+                                    <div class="flex gap-1 items-center bg-bg/50 px-2 py-1 rounded border border-border">
+                                        ${st.priceHistory.slice(-5).map(h => {
+                                            const minP = Math.min(...st.priceHistory.slice(-5).map(x => x.price));
+                                            const maxP = Math.max(...st.priceHistory.slice(-5).map(x => x.price));
+                                            const r = maxP - minP || 1;
+                                            const y = 100 - ((h.price - minP) / r * 100);
+                                            return `<div class="w-1.5 h-1.5 rounded-full bg-flame" style="transform: translateY(${(y/100*12)-6}px)"></div>`;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                                ${renderPriceMeter(st.lpgPricePerKg, 0, 0, false)}
+                                <p class="text-[10px] mt-4 text-muted">
+                                    Ranked <span class="text-text font-bold">#${rank} of 10</span> in Bangalore. 
+                                    Save <span class="text-status-ok font-bold">₹${savings.toFixed(2)}/kg</span> vs highest.
+                                </p>
+                            </div>
+                            <div class="bg-bg p-4 rounded-xl border border-border">
+                                <p class="text-xs font-bold text-status-algo uppercase mb-3 tracking-widest">Dijkstra Analysis</p>
+                                <div class="space-y-2 font-mono text-xs">
+                                    <div class="flex justify-between"><span>Travel Cost (α):</span> <span class="text-text">${(S.algo.alpha * travel).toFixed(1)}</span></div>
+                                    <div class="flex justify-between"><span>Wait Cost (β):</span> <span class="text-text">${(S.algo.beta * wait).toFixed(1)}</span></div>
+                                    <div class="flex justify-between"><span>Price Cost (γ):</span> <span class="text-text">${(S.algo.gamma * normP * 40).toFixed(1)}</span></div>
+                                    <div class="pt-2 border-t border-border flex justify-between font-bold text-flame"><span>Total Composite:</span> <span>${totalC.toFixed(1)}</span></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-4 text-center">
+                            <div class="p-4 bg-bg rounded-xl border border-border">
+                                <i class="fa-solid fa-road text-muted mb-2"></i>
+                                <p class="text-[10px] text-muted uppercase">Distance</p>
+                                <p class="font-bold">${dist.toFixed(1)} km</p>
+                            </div>
+                            <div class="p-4 bg-bg rounded-xl border border-border">
+                                <i class="fa-solid fa-clock text-muted mb-2"></i>
+                                <p class="text-[10px] text-muted uppercase">ETA</p>
+                                <p class="font-bold">${Math.round(travel)} mins</p>
+                            </div>
+                            <div class="p-4 bg-bg rounded-xl border border-border">
+                                <i class="fa-solid fa-users-line text-muted mb-2"></i>
+                                <p class="text-[10px] text-muted uppercase">Queue</p>
+                                <p class="font-bold">${st.currentQueue} vehicles</p>
+                            </div>
+                        </div>
+
+                        <div class="flex gap-4">
+                            <button onclick="setRoute(${st.id}); closeModal();" class="flex-1 bg-flame py-3 rounded-xl font-bold hover:bg-flame-dim transition-all shadow-lg shadow-flame/20">GO NOW</button>
+                            <button onclick="openChat(${st.id})" class="px-6 border border-border rounded-xl hover:bg-hover transition-colors"><i class="fa-solid fa-comments"></i></button>
+                        </div>
+                    </div>
+                </div>
+            `);
+        };
+
+        const showRerouteModal = (current, better) => {
+            const all = findOptimalStation().all;
+            const cur = all.find(s => s.id === current.id);
+            const diff = cur.cost - better.cost;
+            
+            const timeSaved = (cur.travelTime + cur.waitTime) - (better.travelTime + better.waitTime);
+            const moneySaved = cur.lpgPricePerKg - better.lpgPricePerKg;
+
+            openModal(`
+                <div class="bg-card border-2 border-status-warning rounded-2xl overflow-hidden shadow-2xl">
+                    <div class="p-6 bg-status-warning/10 border-b border-status-warning/20 flex items-center gap-4">
+                        <div class="w-12 h-12 bg-status-warning/20 rounded-full flex items-center justify-center text-status-warning text-2xl animate-pulse">
+                            <i class="fa-solid fa-triangle-exclamation"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-xl font-display italic">Efficiency Alert!</h2>
+                            <p class="text-xs text-muted">A better refuel option was detected by Dijkstra engine.</p>
+                        </div>
+                    </div>
+                    <div class="p-8">
+                        <div class="flex justify-between items-center mb-8">
+                            <div class="text-center opacity-50">
+                                <p class="text-[10px] uppercase font-bold mb-1">Current Target</p>
+                                <p class="font-bold">${current.shortName}</p>
+                                <p class="text-xs font-mono">Score: ${cur.cost.toFixed(1)}</p>
+                            </div>
+                            <div class="text-status-warning text-xl">
+                                <i class="fa-solid fa-chevron-right"></i>
+                            </div>
+                            <div class="text-center">
+                                <p class="text-[10px] uppercase font-bold text-status-ok mb-1">Recommended</p>
+                                <p class="font-bold">${better.shortName}</p>
+                                <p class="text-xs font-mono text-status-ok">Score: ${better.cost.toFixed(1)}</p>
+                            </div>
+                        </div>
+
+                        <div class="bg-bg p-4 rounded-xl border border-border mb-8 text-sm">
+                            <p class="font-bold mb-3 text-xs uppercase tracking-widest text-status-warning">Profit Breakdown</p>
+                            <div class="grid grid-cols-2 gap-4 mb-4">
+                                <div class="bg-card p-3 rounded-lg border border-border">
+                                    <p class="text-[10px] text-muted uppercase mb-1">Time Profit</p>
+                                    <p class="font-bold ${timeSaved >= 0 ? 'text-status-ok' : 'text-status-error'}">${timeSaved > 0 ? '+' : ''}${Math.round(timeSaved)}m (≈₹${Math.round(timeSaved * 4)})</p>
+                                </div>
+                                <div class="bg-card p-3 rounded-lg border border-border">
+                                    <p class="text-[10px] text-muted uppercase mb-1">Fuel Profit</p>
+                                    <p class="font-bold ${moneySaved >= 0 ? 'text-status-ok' : 'text-status-error'}">${moneySaved > 0 ? '+' : ''}₹${moneySaved.toFixed(2)}/kg</p>
+                                </div>
+                            </div>
+                            <p class="text-muted text-[10px] italic leading-relaxed">
+                                Efficiency algorithm detects <span class="text-status-ok font-bold">${diff.toFixed(1)} points</span> of combined profit over your current route.
+                            </p>
+                        </div>
+
+                        <div class="flex gap-4">
+                            <button onclick="setRoute(${better.id}); closeModal();" class="flex-1 bg-status-ok text-bg py-3 rounded-xl font-bold hover:opacity-90 transition-all">ACCEPT REROUTE</button>
+                            <button onclick="closeModal()" class="px-6 border border-border rounded-xl text-muted text-xs">IGNORE</button>
+                        </div>
+                    </div>
+                </div>
+            `);
+        };
+
+        const openPlayground = () => {
+            openModal(`
+                <div class="bg-card border border-border rounded-2xl overflow-hidden shadow-2xl">
+                    <div class="p-6 border-b border-border flex justify-between items-center">
+                        <h2 class="text-xl font-display italic"><i class="fa-solid fa-sliders text-status-algo mr-2"></i> Algorithm <span class="text-status-algo">Playground</span></h2>
+                        <button onclick="closeModal()" class="text-muted hover:text-text"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div class="p-8 space-y-6">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                            <div class="space-y-6">
+                                <div>
+                                    <label class="flex justify-between text-xs font-bold mb-2"><span>ALPHA (Travel Time)</span> <span class="text-status-algo" id="val-alpha">${S.algo.alpha}</span></label>
+                                    <input type="range" min="0" max="5" step="0.1" value="${S.algo.alpha}" oninput="updateAlgo('alpha', this.value)" class="w-full accent-status-algo">
+                                </div>
+                                <div>
+                                    <label class="flex justify-between text-xs font-bold mb-2"><span>BETA (Wait Time)</span> <span class="text-status-algo" id="val-beta">${S.algo.beta}</span></label>
+                                    <input type="range" min="0" max="5" step="0.1" value="${S.algo.beta}" oninput="updateAlgo('beta', this.value)" class="w-full accent-status-algo">
+                                </div>
+                                <div>
+                                    <label class="flex justify-between text-xs font-bold mb-2"><span>GAMMA (Price Weight)</span> <span class="text-status-algo" id="val-gamma">${S.algo.gamma}</span></label>
+                                    <input type="range" min="0" max="5" step="0.1" value="${S.algo.gamma}" oninput="updateAlgo('gamma', this.value)" class="w-full accent-status-algo">
+                                </div>
+                            </div>
+                            <div class="space-y-6">
+                                <div>
+                                    <label class="flex justify-between text-xs font-bold mb-2"><span>MAX WAIT (Mins)</span> <span class="text-flame" id="val-maxWait">${S.algo.maxWait}</span></label>
+                                    <input type="range" min="10" max="120" step="5" value="${S.algo.maxWait}" oninput="updateAlgo('maxWait', this.value)" class="w-full accent-flame">
+                                </div>
+                                <div>
+                                    <label class="flex justify-between text-xs font-bold mb-2"><span>MAX DIST (KM)</span> <span class="text-flame" id="val-maxDist">${S.algo.maxDist}</span></label>
+                                    <input type="range" min="1" max="50" step="1" value="${S.algo.maxDist}" oninput="updateAlgo('maxDist', this.value)" class="w-full accent-flame">
+                                </div>
+                                <div>
+                                    <label class="flex justify-between text-xs font-bold mb-2"><span>REROUTE THRESHOLD (%)</span> <span class="text-status-warning" id="val-rerouteThreshold">${S.algo.rerouteThreshold}</span></label>
+                                    <input type="range" min="5" max="50" step="1" value="${S.algo.rerouteThreshold}" oninput="updateAlgo('rerouteThreshold', this.value)" class="w-full accent-status-warning">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-bg p-4 rounded-xl border border-border font-mono text-[10px]">
+                            <p class="text-muted mb-2">// Real-time Cost Preview</p>
+                            <p class="text-text">C = (<span class="text-status-algo">${S.algo.alpha}</span> * travel) + (<span class="text-status-algo">${S.algo.beta}</span> * wait) + (<span class="text-status-algo">${S.algo.gamma}</span> * normPrice * 40)</p>
+                        </div>
+                        
+                        <div class="flex gap-4">
+                            <button onclick="closeModal(); renderSidePanel();" class="flex-1 bg-card border border-border py-3 rounded-xl font-bold hover:border-flame transition-all">APPLY TO LIVE ENGINE</button>
+                        </div>
+                    </div>
+                </div>
+            `);
+        };
+
+        const updateAlgo = (key, val) => {
+            S.algo[key] = parseFloat(val);
+            const display = document.getElementById(`val-${key}`);
+            if (display) display.innerText = val;
+            logOp(`Algorithm parameter ${key} updated to ${val}`, "algo");
+        };
+
+        const openChat = (id) => {
+            const st = S.stations.find(s => s.id === id);
+            openModal(`
+                <div class="bg-card border border-border rounded-2xl overflow-hidden flex flex-col h-[500px]">
+                    <div class="p-4 border-b border-border flex justify-between items-center">
+                        <h2 class="font-display italic">Community Chat: ${st.shortName}</h2>
+                        <button onclick="closeModal()" class="text-muted hover:text-text"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-4">
+                        ${st.chats.map(c => `
+                            <div class="bg-bg border border-border p-3 rounded-xl max-w-[80%]">
+                                <div class="flex justify-between text-[10px] mb-1">
+                                    <span class="text-flame font-bold">${c.user}</span>
+                                    <span class="text-muted">${new Date(c.ts).toLocaleTimeString()}</span>
+                                </div>
+                                <p class="text-sm">${c.msg.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <form id="chat-form" class="p-4 border-t border-border flex gap-2">
+                        <input type="text" id="chat-input" placeholder="Type a message..." class="flex-1 bg-input border border-border rounded-lg px-4 text-sm focus:border-flame outline-none">
+                        <button type="submit" class="w-10 h-10 bg-flame rounded-lg flex items-center justify-center"><i class="fa-solid fa-paper-plane"></i></button>
+                    </form>
+                </div>
+            `);
+
+            document.getElementById('chat-form').onsubmit = (e) => {
+                e.preventDefault();
+                const input = document.getElementById('chat-input');
+                if (!input.value) return;
+                
+                const newMsg = { user: S.driver.regNo || "Driver", msg: input.value, ts: Date.now() };
+                st.chats.push(newMsg);
+                
+                // Extract wait time pattern
+                if (input.value.toLowerCase().includes('wait') && /\d+/.test(input.value)) {
+                    const mins = input.value.match(/\d+/)[0];
+                    showToast(`Queue report updated to ${mins}m`, 'success');
+                }
+
+                openChat(id); // Re-render chat
+            };
+        };
+
+        // Search Engine
+        const initSearch = () => {
+            const input = document.getElementById('search-input');
+            const results = document.getElementById('search-results');
+            let selectedIdx = -1;
+            let currentMatches = [];
+
+            const renderResults = (q) => {
+                if (!q) { 
+                    results.classList.add('hidden'); 
+                    selectedIdx = -1;
+                    return; 
+                }
+                
+                const stations = S.stations.filter(st => st.name.toLowerCase().includes(q));
+                const areas = S.stations.filter(st => st.zone.toLowerCase().includes(q) && !st.name.toLowerCase().includes(q));
+                
+                currentMatches = [...stations.map(s => ({...s, stype: 'Station'})), ...areas.map(a => ({...a, stype: 'Area'}))];
+                
+                if (currentMatches.length === 0) {
+                    results.innerHTML = `<div class="p-4 text-[10px] text-muted italic text-center">No results found...</div>`;
+                    results.classList.remove('hidden');
+                    return;
+                }
+
+                let html = '';
+                const highlight = (text, query) => {
+                    const regex = new RegExp(`(${query})`, 'gi');
+                    return text.replace(regex, '<span class="text-flame font-bold">$1</span>');
+                };
+
+                const groups = [ {label: 'Stations', list: stations}, {label: 'Areas', list: areas} ];
+                groups.forEach(group => {
+                    if (group.list.length > 0) {
+                        html += `<div class="bg-border/30 px-3 py-1 text-[10px] uppercase tracking-wider text-muted font-bold">${group.label}</div>`;
+                        group.list.forEach(st => {
+                            const matchIdx = currentMatches.findIndex(m => m.id === st.id && ((group.label === 'Stations' && m.stype === 'Station') || (group.label === 'Areas' && m.stype === 'Area')));
+                            const activeClass = matchIdx === selectedIdx ? 'bg-hover' : '';
+                            html += `
+                                <div onclick="location.hash='#map'; setTimeout(()=>openStationDetail(${st.id}), 100); document.getElementById('search-results').classList.add('hidden'); document.getElementById('search-input').value='';" 
+                                     class="p-3 hover:bg-hover cursor-pointer transition-colors border-b border-border/50 last:border-0 ${activeClass}"
+                                     data-idx="${matchIdx}">
+                                    <div class="flex justify-between items-center">
+                                        <span class="text-xs font-medium text-text">${highlight(st.name, q)}</span>
+                                        <span class="text-status-ok text-[10px] font-mono">₹${st.lpgPricePerKg.toFixed(2)}</span>
+                                    </div>
+                                    <div class="text-[10px] text-muted">${highlight(st.zone, q)} • ${st.status}</div>
+                                </div>
+                            `;
+                        });
+                    }
+                });
+
+                results.innerHTML = html;
+                results.classList.remove('hidden');
+            };
+
+            input.oninput = (e) => {
+                selectedIdx = -1;
+                renderResults(e.target.value.toLowerCase());
+            };
+
+            input.onkeydown = (e) => {
+                if (e.key === 'ArrowDown') {
+                    selectedIdx = Math.min(selectedIdx + 1, currentMatches.length - 1);
+                    renderResults(input.value.toLowerCase());
+                    e.preventDefault();
+                } else if (e.key === 'ArrowUp') {
+                    selectedIdx = Math.max(selectedIdx - 1, 0);
+                    renderResults(input.value.toLowerCase());
+                    e.preventDefault();
+                } else if (e.key === 'Enter') {
+                    if (selectedIdx >= 0 && currentMatches[selectedIdx]) {
+                        const st = currentMatches[selectedIdx];
+                        location.hash = '#map';
+                        setTimeout(() => openStationDetail(st.id), 100);
+                        results.classList.add('hidden');
+                        input.value = '';
+                        input.blur();
+                    }
+                } else if (e.key === 'Escape') {
+                    results.classList.add('hidden');
+                }
+            };
+            
+            input.onfocus = () => {
+                if (input.value) renderResults(input.value.toLowerCase());
+            };
+        };
+
+        // Initialize App
+        window.onload = () => {
+            const saved = localStorage.getItem('driver_reg');
+            if (saved) {
+                S.driver.regNo = saved;
+                S.driver.isRegistered = true;
+            }
+
+            initRouter();
+            initSearch();
+            startSimulation();
+
+            setTimeout(() => {
+                document.getElementById('loader').classList.add('hidden');
+                logOp("LPG SmartRoute Bangalore System Online", "success");
+                showToast("Dijkstra Intelligent Refuel Finder Ready", "success");
+            }, 1500);
+        };
+    </script>
+</body>
+</html>
